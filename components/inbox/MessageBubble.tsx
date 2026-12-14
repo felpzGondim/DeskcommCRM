@@ -177,6 +177,16 @@ export function MessageBubble({
     diasDaRetencao !== null
       ? t("Mídia apagada pela política de retenção ({n} dias)").replace("{n}", String(diasDaRetencao))
       : t("Mídia apagada pela política de retenção.");
+  // #6156 — MÍDIA QUE CHEGOU SEM ARQUIVO. O canal diz que a mensagem é áudio,
+  // foto, vídeo, documento ou figurinha, mas a linha não trouxe nem `media_url`
+  // nem `media_storage_path` (importação de histórico, arquivo que a plataforma
+  // não entregou). Até aqui a bolha caía no caso "sem player e sem expiração" e
+  // desenhava SÓ A HORA. O registro existe; o conteúdo pode estar no WhatsApp do
+  // celular — o aviso é o mesmo componente da expiração, com outro detalhe.
+  const tipoDeArquivo = message.type === "audio" || message.type === "image"
+    || message.type === "video" || message.type === "document" || message.type === "sticker";
+  const arquivoAusente = tipoDeArquivo && !hasMedia && !mediaExpirada;
+  const avisoDeArquivoAusente = t("O arquivo não está no CRM. Veja no WhatsApp do celular.");
   const isContact = message.type === "contact";
   // Pino com coordenadas: o cartão substitui o corpo, que é só o mesmo link em texto.
   const localizacao = localizacaoDaMensagem(message);
@@ -298,6 +308,28 @@ export function MessageBubble({
     try { await onEditar(novoTexto); setEditando(false); }
     catch { /* O hook mostra o erro; manter o texto para nova tentativa. */ }
     finally { salvandoEdicao.current = false; setOcupado(false); }
+  }
+
+  // #6156 — TEXTO SEM CORPO NÃO VIRA BALÃO. Histórico importado trouxe linhas
+  // `text` com `body` vazio: sem mídia, sem anúncio, sem localização e sem
+  // apagamento, o balão existia só para mostrar a hora. Aqui ele não é
+  // desenhado — o registro continua no banco e na lista; o que sai é o desenho
+  // vazio. As guardas de baixo preservam o que É conteúdo: `ocultaNoCrm` tem o
+  // aviso "Mensagem ocultada", `paradaSemConexao` e `failed` têm o selo do
+  // motivo, e `idDaCitada` é a citação (que pode ser o único conteúdo da linha).
+  if (
+    message.type === "text"
+    && !message.body?.trim()
+    && !hasMedia
+    && !anuncio
+    && !localizacao
+    && !idDaCitada
+    && !apagada
+    && !ocultaNoCrm
+    && !paradaSemConexao
+    && message.status !== "failed"
+  ) {
+    return null;
   }
 
   return (
@@ -513,6 +545,14 @@ export function MessageBubble({
             {hasMedia && (
               <div className={cn(message.body && "mb-1")}>
                 <MediaRenderer message={message} agora={agora} />
+              </div>
+            )}
+
+            {arquivoAusente && (
+              // #6156 — o vão do player não fica em branco: o aviso ocupa o
+              // mesmo lugar (e o mesmo tamanho) do aviso de expiração.
+              <div className={cn(message.body && "mb-1")}>
+                <MediaUnavailable detalhe={avisoDeArquivoAusente} />
               </div>
             )}
 
