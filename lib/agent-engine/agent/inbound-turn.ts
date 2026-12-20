@@ -6183,42 +6183,60 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
     // ponytail: o caminho automático refaz as duas em `runAgentTurn` (que
     // também serve follow-up e caso) — duas consultas a mais por turno, contra
     // a IA de sempre e o Jev que elas poupam numa conversa calada.
-    if (await isLeadInHandoff(pool, job.organization_id, job.contact_id)) {
-      deps.log.info('turno pulado — lead em handoff humano (bot silenciado)', {
-        job_id: job.id,
-        conversation_id: payload.conversation_id,
-      });
-      return;
-    }
+    // Motivos de handoff/silêncio humano: agentes em modo ASSISTIDO ainda geram
+    // RASCUNHO (sem nunca enviar e sem alterar bot_silenced_until), enquanto
+    // agentes AUTOMÁTICOS seguem pulando o turno exatamente como antes.
+    // Vetos duros (org parada, canal desativado, ai_opt_out, contato interno,
+    // allowlist/pré-go-live) continuam bloqueando ANTES de escolher o agente.
+    const MOTIVOS_DE_HANDOFF_HUMANO = new Set<string>([
+      'force_human',
+      'conversa_silenciada',
+      'conversa_de_humano',
+    ]);
+    const emHandoff = await isLeadInHandoff(pool, job.organization_id, job.contact_id);
+    let elegib: Awaited<ReturnType<typeof decidirElegibilidadeDaConversa>> = null;
     try {
-      const elegib = await decidirElegibilidadeDaConversa(pool, {
+      elegib = await decidirElegibilidadeDaConversa(pool, {
         organizationId: job.organization_id,
         conversationId: payload.conversation_id,
         agora: deps.clock?.() ?? new Date(),
         ttlMs: deps.knobs.allowlistTtlMs ?? ALLOWLIST_TTL_MS_PADRAO,
       });
-      if (elegib !== null && !elegib.permite) {
-        deps.log.info('turno pulado — conversa não elegível para IA', {
-          job_id: job.id,
-          conversation_id: payload.conversation_id,
-          motivo: elegib.motivo,
-        });
-        return;
-      }
     } catch (err) {
       // Degrada ABERTO, igual ao gêmeo de `runAgentTurn`: falha da consulta
       // não pode calar um agente cuja conversa está liberada. Quem barra de
-      // verdade — handoff — já rodou acima e falha fechado.
+      // verdade — handoff — já rodou acima e falha fechado para automáticos.
       deps.log.warn('checagem de elegibilidade falhou — seguindo', {
         job_id: job.id,
         error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
       });
     }
-    if (await escalarComercialAntesDoModelo(pool, deps, job, {
-      leadId: job.contact_id,
-      conversationId: payload.conversation_id,
-      channelSessionId: payload.channel_session_id,
-    })) return;
+    const bloqueioDeHandoffNoGate =
+      elegib !== null && !elegib.permite && MOTIVOS_DE_HANDOFF_HUMANO.has(elegib.motivo);
+    const bloqueioDuroNoGate =
+      elegib !== null && !elegib.permite && !bloqueioDeHandoffNoGate;
+    if (bloqueioDuroNoGate) {
+      deps.log.info('turno pulado — conversa não elegível para IA', {
+        job_id: job.id,
+        conversation_id: payload.conversation_id,
+        motivo: elegib!.motivo,
+      });
+      return;
+    }
+    const conversaEmHandoffHumano = emHandoff || bloqueioDeHandoffNoGate;
+
+    // Durante handoff humano não rodamos escalação comercial pré-modelo para não
+    // enviar aviso nem alterar bot_silenced_until / estado do handoff.
+    if (
+      !conversaEmHandoffHumano &&
+      (await escalarComercialAntesDoModelo(pool, deps, job, {
+        leadId: job.contact_id,
+        conversationId: payload.conversation_id,
+        channelSessionId: payload.channel_session_id,
+      }))
+    ) {
+      return;
+    }
 
     const resolvedAgent = await resolveConversationTurn(pool, deps.llmCfg, {
       tenantId: job.organization_id,
@@ -6230,28 +6248,36 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
     }, { log: deps.log, jev: deps.jev });
     const operationAgent = resolvedAgent.config;
     if (operationAgent?.operationMode === 'assisted') {
-      // As travas do assistido (handoff e elegibilidade) já rodaram acima, antes
-      // de escolher o agente.
-      // #1648 — AS DETERMINÍSTICAS ANTES DO RASCUNHO. Este ramo devolvia
-      // antes das detecções de STOP/opt-out e de pedido de humano: o contato
-      // escrevia "SAIR" e nada era registrado, os follow-ups agendados seguiam
-      // vivos e "quero falar com uma pessoa" virava só um rascunho — risco de
-      // LGPD, porque o pedido de parar ficava dependendo de uma aprovação que
-      // podia nunca vir. `true` = turno silenciado (aviso enviado, silêncio
-      // durável, crons cancelados, item na Central) → sem rascunho algum.
-      if (
-        await deteccoesDeterministicasDoAssistido(pool, deps, {
-          job,
-          tenantId: job.organization_id,
-          conversationId: payload.conversation_id,
-          channelSessionId: payload.channel_session_id,
-          leadId: job.contact_id,
-          agent: operationAgent,
-          log: deps.log,
-          inboundMessageId: payload.inbound_message_id,
-        })
-      ) {
-        return;
+      if (conversaEmHandoffHumano) {
+        // Em handoff humano: gera apenas o RASCUNHO (dry-run), sem rodar
+        // detecções que enviam aviso ou alteram bot_silenced_until/handoff.
+        deps.log.info('modo assistido: gerando rascunho durante handoff humano (sem envio e sem alterar silêncio)', {
+          job_id: job.id,
+          conversation_id: payload.conversation_id,
+          motivo_gate: elegib?.motivo ?? null,
+        });
+      } else {
+        // #1648 — AS DETERMINÍSTICAS ANTES DO RASCUNHO. Este ramo devolvia
+        // antes das detecções de STOP/opt-out e de pedido de humano: o contato
+        // escrevia "SAIR" e nada era registrado, os follow-ups agendados seguiam
+        // vivos e "quero falar com uma pessoa" virava só um rascunho — risco de
+        // LGPD, porque o pedido de parar ficava dependendo de uma aprovação que
+        // podia nunca vir. `true` = turno silenciado (aviso enviado, silêncio
+        // durável, crons cancelados, item na Central) → sem rascunho algum.
+        if (
+          await deteccoesDeterministicasDoAssistido(pool, deps, {
+            job,
+            tenantId: job.organization_id,
+            conversationId: payload.conversation_id,
+            channelSessionId: payload.channel_session_id,
+            leadId: job.contact_id,
+            agent: operationAgent,
+            log: deps.log,
+            inboundMessageId: payload.inbound_message_id,
+          })
+        ) {
+          return;
+        }
       }
       const { generateReplyDraft } = await import('./reply-drafts');
       if (!job.contact_id) throw new Error('reply_without_contact');
@@ -6263,6 +6289,21 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
         boundary: currentExecutionBoundary() ?? undefined,
         agent: operationAgent,
       });
+      return;
+    }
+    if (conversaEmHandoffHumano) {
+      if (emHandoff) {
+        deps.log.info('turno pulado — lead em handoff humano (bot silenciado)', {
+          job_id: job.id,
+          conversation_id: payload.conversation_id,
+        });
+      } else {
+        deps.log.info('turno pulado — conversa não elegível para IA', {
+          job_id: job.id,
+          conversation_id: payload.conversation_id,
+          motivo: elegib!.motivo,
+        });
+      }
       return;
     }
     if (operationAgent?.pausedAt) return;
