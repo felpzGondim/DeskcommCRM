@@ -1215,6 +1215,11 @@ export const DICIONARIO: Traducoes = {
   },
   "Preparando sugestão…": { es: "Preparando sugerencia…" },
   "Sugestão para revisar": { es: "Sugerencia para revisar" },
+  "Sugestão pronta, toque para ver": { es: "Sugerencia lista, toque para ver" },
+  "Fechar sugestão": { es: "Cerrar sugerencia" },
+  "Se quiser, escreva o feedback e toque em Rejeitar de novo para confirmar.": {
+    es: "Si quiere, escriba el comentario y toque Rechazar de nuevo para confirmar.",
+  },
   "Resposta aprovada: aguardando envio": { es: "Respuesta aprobada: esperando envío" },
   "Enviando resposta aprovada…": { es: "Enviando respuesta aprobada…" },
   "Resposta aprovada enviada": { es: "Respuesta aprobada enviada" },
