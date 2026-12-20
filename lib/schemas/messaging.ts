@@ -79,6 +79,8 @@ export const sendMessageSchema = z
     media_url: z.string().url().optional(),
     media_storage_path: z.string().min(1).max(500).optional(),
     media_mime: z.string().optional(),
+    /** O nome ORIGINAL do anexo (#4457). Opcional: sem ele, sai o basename do objeto. */
+    media_filename: z.string().min(1).max(255).optional(),
     media_size_bytes: z.number().int().positive().optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
     /** Só em `type: "template"`. Nome exato aprovado na Meta. */

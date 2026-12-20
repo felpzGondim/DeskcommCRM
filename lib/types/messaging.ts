@@ -117,6 +117,11 @@ export interface Message {
   sent_via: SentVia;
   sent_by_user_id: string | null;
   /**
+   * O NOME de quem enviou (#4031), campo de payload preenchido pelo fio do
+   * tempo real (#4325). Opcional; nesta base o balão ainda não o desenha.
+   */
+  sent_by_user_name?: string | null;
+  /**
    * Quem DECIDIU o envio quando o que apertou foi um token (#1613, migration
    * 0416) — a pessoa "em nome de" quem a integração mandou. `null` em todo
    * envio direto, e ausente nas linhas anteriores à coluna. O balão lê este

@@ -45,6 +45,11 @@ import { canalDesativado } from "@/lib/channels/desativado";
 import { conferirDefinicao } from "@/lib/channels/conferir-definicao";
 import { estadoDaJanela } from "@/lib/channels/janela";
 import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
+import {
+  CHAVE_DO_NOME_NA_METADATA,
+  nomeDeArquivoLimpo,
+  nomeDoAnexoParaEnviar,
+} from "@/lib/messaging/media/nome-de-arquivo";
 import { assertUrlDeMidiaSegura } from "@/lib/messaging/media/url-de-midia-externa";
 import {
   buildVcard,
@@ -854,6 +859,13 @@ export async function sendMessageHandler(
     );
   }
 
+  // O nome que a PESSOA deu ao arquivo (#4457). Vem limpo pela guarda da
+  // ingestão e fica gravado na linha, porque o balão e o download leem
+  // metadata.media_filename. null quando o envio não traz nome.
+  const nomeOriginalDoAnexo = input.media_filename
+    ? nomeDeArquivoLimpo(input.media_filename)
+    : null;
+
   const insertRow = {
     ...(ctx.internalMessageId ? { id: ctx.internalMessageId } : {}),
     organization_id: c.organization_id,
@@ -879,6 +891,8 @@ export async function sendMessageHandler(
     sent_at: now,
     metadata: {
       ...(input.metadata ?? {}),
+      // O nome do arquivo é dado do ENVIO (#4457), depois do metadata do cliente.
+      ...(nomeOriginalDoAnexo ? { [CHAVE_DO_NOME_NA_METADATA]: nomeOriginalDoAnexo } : {}),
       ...(ctx.actor.type === "ai_agent" ? { ai_actor_id: ctx.actor.id } : {}),
       // Os dois nomes viajam GRAVADOS porque o balão não faz join: "Fulano ·
       // via {token}" é desenhado da própria linha. Vêm DEPOIS de
@@ -1141,7 +1155,8 @@ export async function sendMessageHandler(
         if (signErr || !signed?.signedUrl) {
           throw new Error(`storage_sign_failed: ${signErr?.message ?? "no_url"}`);
         }
-        const filename = input.media_storage_path.split("/").pop() ?? undefined;
+        // O nome ORIGINAL vence o basename do bucket (#4457).
+        const filename = nomeDoAnexoParaEnviar(input.media_filename, input.media_storage_path);
         await checkBoundary();
         ({ externalId } = await adapter.send({
           beforeSend: checkBoundary,
@@ -1181,6 +1196,8 @@ export async function sendMessageHandler(
           media: {
             url: input.media_url,
             mime: input.media_mime ?? "application/octet-stream",
+            // O nome ORIGINAL, quando o envio o declara (#4457). Sem ele, como antes.
+            ...(nomeOriginalDoAnexo ? { filename: nomeOriginalDoAnexo } : {}),
             caption: corpoDoCanal(input.body ?? null),
           },
           replyToExternalId: citada?.external_id ?? null,
