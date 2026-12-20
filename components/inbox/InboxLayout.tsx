@@ -1254,6 +1254,9 @@ export function InboxLayout({
       <EncaminharDialog
         open={encaminhando !== null}
         onOpenChange={(aberto) => {
+          // Enquanto encaminha, o diálogo não fecha (Esc, clique fora ou X):
+          // fechado, dava para encaminhar a mesma mídia de novo antes da resposta.
+          if (!aberto && encaminhar.isPending) return;
           if (!aberto) {
             setEncaminhando(null);
             // Diálogo fechado, intenção zerada: reabrir depois — outra mensagem
@@ -1267,7 +1270,16 @@ export function InboxLayout({
         onEscolher={(destino) => {
           if (!encaminhando) return;
           encaminhar.mutate(
-            { id: encaminhando.id, conversationIdDestino: destino },
+            {
+              id: encaminhando.id,
+              conversationIdDestino: destino,
+              // Mídia (vídeo, documento…) espera o servidor até 210s.
+              comMidia: Boolean(
+                encaminhando.media_storage_path ||
+                  encaminhando.media_url ||
+                  (encaminhando.type && encaminhando.type !== "text"),
+              ),
+            },
             { onSuccess: () => setEncaminhando(null) },
           );
         }}
