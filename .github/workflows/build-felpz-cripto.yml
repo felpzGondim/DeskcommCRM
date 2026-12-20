@@ -1,0 +1,102 @@
+# Build CRIPTOGRAFADO das imagens felpz.24 (app + worker) — sem publicar em registry.
+#
+# O repositório é público e artifacts de repositório público podem ser baixados
+# por qualquer pessoa logada. Por isso o pacote (docker save das duas imagens,
+# gzip) é criptografado com age para a chave pública abaixo antes de virar
+# artifact. A chave privada fica só com o Felipe, fora do GitHub.
+# Não faz push de imagem, não faz login em registry, não cria tag git.
+name: Build felpz.24 criptografado (artifact)
+
+on:
+  workflow_dispatch:
+  # workflow_dispatch só funciona na API/UI se o arquivo estiver na branch padrão
+  # (main), e merge na main não está aprovado. Por isso o push nesta branch
+  # específica também dispara. Não casa com felpz-build/** (GHCR).
+  push:
+    branches: ["felpz-24-build-cripto"]
+
+permissions:
+  contents: read
+
+env:
+  VERSAO: "1.88.0-felpz.24"
+  AGE_RECIPIENT: "age1pq1t6zp5a29ncr5q9th677pfaruepuqut2yql8q994w7vjl4vzwjever75udam7g6tncfn2rcu20zuq7erpfkkd4yc3lwtun663a57gyclhd4cvxehncp4cfq9mxags7tunj0uqvd39x9p7gxsdume2lv6zsalxnqvcx7qduq6zgyvs4hkqjtandxtulg5xwvfmfjz9fc4rsd2xq4ck6q4qkg94vlrzpv05zxgpxp0d5gfw6saruetthuuhe3thqkz3z2fdf5shmh9e7tg5ewv0s0phws9cxw952sjua36mz6p5v0xsyd3ddrqz097t40g3qd3twqqvpd33jcss6z5ndx6j5maecr9xk4c9244gjz450sw4vhq322a8caedman8f4qn7zw6y4lrz7xzw94f63ml4dmmp236y8ls82vkm0r5hfxrcqfx0ssnqyq4gsygwzguqaacrv545ex6rsfqg2k5f9zrrd9tur2mn00kfmsyccevm2tar2fazynyl9cstyjthyx8uy2pfy78ytrhplknph934sxelph89x6h4hmt6tv88lz6ve0fjp05gz64zpsvxjdqnvuqtstplyv5ampnsh68msk33rpnkqucylzwtvur4dnrq6wyzrrnsa2474ygeujumwtvg24539e2c5pdu3fpn249a4mz5chkz84q5zt9ymrntynnfskystvrn2fksxwluzqj05jc6rngcrxnva2agtgqw4gmrwzp2qrrutastnn7esayvyykuq6mkzrkpa0gqtsgxtq40pgumftukmucplhyj622gvl68spfdd6wva5zz2av30wyk00at9uxffftpl3ztuxnhzdjhfpnrxt5c9agpvp5g3mnhe2swcj8ryp5sgentwjsgm5hens2e80erdfkgeajkp4s9q29q6c0htumg9mjjf64avnp07avt8vzc0dhdgc3hs98rcckj2pj26dpegfm2qqfycu6sdwqkzrq596f5tz0tqcycgt6qfvjrqczzhpwntkx6yw7dlyjcm2qa2fg5n08wxdffx2qmygeydxps8y6cp3x2k3ssmpw98rdfzd26mtx9q4gdfvydd93h3z7rnp94spj9agcwjd9yvvh4xnurzt4qq65ywrryu9t2cl0hcewshuhnjecsfg7583y7722s6dez0xz265m5vdux3a5l9p40sk9aexv39rrnexqxtrjrs2muj606ursflktc550kleyw4gtcavtuf6pmgrmwhuctfryt3jh8z6n5av9rf223nsux9vxcjxfhtpmq2rcy34mqzuhtyz8ds5ekz94qgce2zmrfap38snr9snx6rpvnwvtgkn32mfgwr7zegwrhcxflwsf6xfk9f9nhwrdypsfmkrm0drcykj2q929wt92ey6zqypyeqz3uxzvexw5ddc8azxyzy6yx2eysj34n0xgvgkmn23stzfaackq6lu8x6zhfxee3jw8sys4pzg28wtsndtvvc7mksfqm4rsccn6ctxx5cqajpzxc9j5fjekzdjqwm930kj7qmstza450zjq4zu3cl3kjhat3d5d54s92ea0zcve9dzvcln93wvmyx3rv7vpnxy5tvvh5nph2kmg6qtg0jr90tjvjmjjjmk3kds7xzgqh7emfffk43qs3arpvfypty8073t3kvajtxqvwmung7qcscd2ezazn94etu5t27vtjfjjesargwj33ekvshrn4rwnsyvxl330rv28jtqq4lxpsk5gz533jhyy22uz9jusdw8uc8tptve4zeafykezrdv4w2ryju9vyet98w4pa6nrz3y92fturr5ckfs6eysmls7lexyvwp48a64yc2pyeqzsky4hapzgwkuz3xj3vf5kwc93gp4uh32vpm65trwj9nvkjwynxn6pyhjw3p6snpfn0ugz9tmjrsm4ygrexnrw"
+  AGE_VERSION: "v1.4.0"
+  AGE_SHA256: "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Registrar o commit construído
+        run: git log -1 --format='%H %s'
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Instalar age
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/age.tgz "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-linux-amd64.tar.gz"
+          echo "${AGE_SHA256}  /tmp/age.tgz" | sha256sum -c -
+          tar xzf /tmp/age.tgz -C /tmp
+          /tmp/age/age --version
+
+      - name: Build app
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ghcr.io/felpzgondim/deskcommcrm:${{ env.VERSAO }}
+          build-args: APP_VERSION=${{ env.VERSAO }}
+
+      - name: Build worker
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.worker
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: deskcomm-worker:${{ env.VERSAO }}
+          build-args: APP_VERSION=${{ env.VERSAO }}
+
+      - name: Conferir APP_VERSION e empacotar criptografado
+        run: |
+          set -euo pipefail
+          for img in "ghcr.io/felpzgondim/deskcommcrm:${VERSAO}" "deskcomm-worker:${VERSAO}"; do
+            v=$(docker image inspect "$img" --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^APP_VERSION=//p')
+            a=$(docker image inspect "$img" --format '{{.Os}}/{{.Architecture}}')
+            echo "$img APP_VERSION=${v:-<vazio>} plataforma=$a"
+            [ "$v" = "$VERSAO" ] || { echo "::error::APP_VERSION incorreto em $img"; exit 1; }
+            [ "$a" = "linux/amd64" ] || { echo "::error::plataforma incorreta em $img"; exit 1; }
+          done
+          mkdir -p /tmp/saida
+          docker save "ghcr.io/felpzgondim/deskcommcrm:${VERSAO}" "deskcomm-worker:${VERSAO}" \
+            | gzip -6 \
+            | /tmp/age/age -r "$AGE_RECIPIENT" -o "/tmp/saida/deskcomm-${VERSAO}-imagens.tar.gz.age"
+          ( cd /tmp/saida && sha256sum "deskcomm-${VERSAO}-imagens.tar.gz.age" > SHA256SUMS && ls -l && cat SHA256SUMS )
+          {
+            echo "### Pacote criptografado"
+            echo "- commit: \`$(git rev-parse HEAD)\`"
+            cat /tmp/saida/SHA256SUMS
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Subir artifact criptografado
+        uses: actions/upload-artifact@v7
+        with:
+          name: deskcomm-${{ env.VERSAO }}-imagens-cripto
+          path: |
+            /tmp/saida/deskcomm-${{ env.VERSAO }}-imagens.tar.gz.age
+            /tmp/saida/SHA256SUMS
+          retention-days: 3
+          if-no-files-found: error
+          compression-level: 0
