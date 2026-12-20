@@ -57,6 +57,9 @@ const ESCRITA_JUSTIFICADA: Record<string, string> = {
     "o atualizador consulta essa release, nunca uma tag sem artefatos",
   "publish-image.yml::packages: write":
     "publica a imagem do app no GHCR — é o artefato que o self-hoster instala",
+  "publish-felpz.yml::packages: write":
+    "publica no GHCR as imagens felpz de app e worker construídas no runner do GitHub " +
+    "(o build do app no VPS estourou a memória); só a tag de versão felpz, nunca latest/stable",
   "vigia-de-colisao.yml::pull-requests: write":
     "comenta e rotula o PR cujo número de migration foi tomado depois de ele ficar verde; " +
     "é o mínimo que escreve (um comentário editado por PR + o rótulo), o workflow não roda " +

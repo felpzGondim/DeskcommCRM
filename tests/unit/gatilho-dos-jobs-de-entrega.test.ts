@@ -64,6 +64,13 @@ const DIR = join(process.cwd(), ".github/workflows");
  * que desliga um job de entrega fica visível em code review.
  */
 const GATILHO_ESPERADO: Record<string, { condicao: string | null; efeito: string }> = {
+  "publish-felpz.yml::build-and-push": {
+    condicao: null,
+    efeito:
+      "Constrói e publica no GHCR as imagens felpz de app e worker quando o VPS não tem " +
+      "memória para o build. SEM `if:` de propósito: o gatilho é o próprio evento " +
+      "(push em felpz-build/** ou workflow_dispatch), e pulá-lo deixaria a versão sem imagem.",
+  },
   "publish-image.yml::publicar-release-do-fork": {
     condicao:
       "github.repository == 'felpzGondim/DeskcommCRM' && github.event_name == 'push' && github.ref_type == 'tag'",

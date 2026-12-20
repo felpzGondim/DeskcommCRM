@@ -1,0 +1,137 @@
+# Publica as imagens felpz (app + worker) no GHCR a partir de um ref escolhido.
+#
+# Por que existe: o build do app no VPS estourou a memória (20/12). Este workflow
+# constrói as duas imagens nos runners do GitHub e publica no GHCR; o VPS só faz pull.
+#
+# Gatilhos:
+# - push em branch `felpz-build/**`: funciona mesmo com este arquivo fora da `main`,
+#   porque o evento push lê o workflow do commit empurrado. A versão sai do nome da
+#   branch: `felpz-build/1.88.0-felpz.24` publica a tag `1.88.0-felpz.24`.
+# - workflow_dispatch: só aparece na UI/API depois que este arquivo estiver na `main`.
+#   Até lá, use o gatilho por push acima.
+#
+# O que NÃO faz: não cria tag git, não mexe em `latest`/`stable`, não publica
+# scheduler nem voice-agent, não constrói arm64 (o VPS é amd64).
+name: Publicar imagens felpz (GHCR)
+
+on:
+  push:
+    branches: ["felpz-build/**"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag ou SHA a construir"
+        required: true
+        default: "felpz-24-ghcr-build"
+      versao:
+        description: "Tag da imagem (ex.: 1.88.0-felpz.24)"
+        required: true
+        default: "1.88.0-felpz.24"
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+
+concurrency:
+  group: publish-felpz-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: deskcommcrm
+            dockerfile: Dockerfile
+            title: DeskcommCRM
+          - name: deskcomm-worker
+            dockerfile: Dockerfile.worker
+            title: DeskcommCRM worker
+    steps:
+      - name: Resolver ref e versão
+        id: alvo
+        env:
+          EVENTO: ${{ github.event_name }}
+          REF_DISPATCH: ${{ inputs.ref }}
+          VERSAO_DISPATCH: ${{ inputs.versao }}
+          REF_PUSH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENTO" = "workflow_dispatch" ]; then
+            ref="$REF_DISPATCH"
+            versao="$VERSAO_DISPATCH"
+          else
+            ref="$GITHUB_SHA"
+            versao="${REF_PUSH#felpz-build/}"
+          fi
+          if ! [[ "$versao" =~ ^[0-9]+\.[0-9]+\.[0-9]+-felpz\.[0-9]+$ ]]; then
+            echo "::error::versão inválida '$versao' — esperado algo como 1.88.0-felpz.24 (branch felpz-build/<versão>)"
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref versao=$versao"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.alvo.outputs.ref }}
+
+      - name: Registrar o commit construído
+        run: git log -1 --format='%H %s'
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build e push (${{ matrix.name }})
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.name }}:${{ steps.alvo.outputs.versao }}
+          labels: |
+            org.opencontainers.image.title=${{ matrix.title }}
+          build-args: |
+            APP_VERSION=${{ steps.alvo.outputs.versao }}
+          cache-from: |
+            type=gha,scope=felpz-${{ matrix.name }}-amd64
+            type=gha,scope=${{ matrix.name }}-amd64
+          cache-to: type=gha,mode=max,scope=felpz-${{ matrix.name }}-amd64
+
+      - name: Conferir a imagem publicada
+        env:
+          IMAGEM: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.name }}:${{ steps.alvo.outputs.versao }}
+          VERSAO: ${{ steps.alvo.outputs.versao }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "$IMAGEM"
+          docker pull --platform linux/amd64 "$IMAGEM"
+          reportada=$(docker image inspect "$IMAGEM" --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^APP_VERSION=//p')
+          echo "APP_VERSION na imagem: ${reportada:-<vazio>}"
+          if [ "$reportada" != "$VERSAO" ]; then
+            echo "::error::APP_VERSION da imagem ($reportada) diferente de $VERSAO"
+            exit 1
+          fi
+          {
+            echo "### $IMAGEM"
+            echo "- digest: \`$DIGEST\`"
+            echo "- commit: \`$(git rev-parse HEAD)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
