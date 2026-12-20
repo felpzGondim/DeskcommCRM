@@ -333,3 +333,42 @@ describe("deriveMessageMedia", () => {
     });
   });
 });
+
+describe("PDF escaneado sem resultado na visão (falha não crítica — issue #4889 / PR #4895)", () => {
+  it("marca failed com marcador, não abre alerta crítico nem retorna status error", async () => {
+    const { PdfExtractError } = await import("@/lib/ai/rag/extractors/pdf");
+    messageRow.type = "document";
+    messageRow.media_mime = "application/pdf";
+    messageRow.media_storage_path = "org1/conv1/doc.pdf";
+    messageRow.media_derived_status = null;
+    downloadMock.mockResolvedValueOnce({ data: new Blob(["%PDF-1.4"]), error: null });
+    vi.mocked(deriveMediaText).mockRejectedValueOnce(
+      new PdfExtractError(
+        "pdfjs-dist extracted no text (possibly image-only PDF) and vision fallback produced no text",
+        undefined,
+        "sem_texto",
+      ),
+    );
+
+    const out = await deriveMessageMedia(
+      {
+        id: "ev-pdf-sem-texto",
+        organization_id: "org1",
+        event_type: "media.derive_requested",
+        payload: { message_id: "msg1" },
+        attempts: 0,
+        created_at: new Date().toISOString(),
+      } as never,
+    );
+
+    expect(out.status).toBe("ok");
+    expect(out.detail).toBe("pdf_sem_texto_nao_critico");
+    expect(updateEqMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        media_derived_status: "failed",
+        media_derived_text: MARCADOR_NAO_LIDA,
+      }),
+    );
+    expect(inboxInsertMock).not.toHaveBeenCalled();
+  });
+});

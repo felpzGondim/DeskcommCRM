@@ -7,7 +7,7 @@
 import { generateText } from "ai";
 import type pg from "pg";
 
-import { extractPdfText } from "@/lib/ai/rag/extractors/pdf";
+import { extractPdfText, PdfExtractError } from "@/lib/ai/rag/extractors/pdf";
 import { provedorDaChamada } from "@/lib/ai/log-invocation";
 import { visaoEmVigor } from "@/lib/ai/pontos/capacidade-em-vigor";
 import { PONTO_TRANSCRICAO_DE_AUDIO, PONTO_VISAO_DE_IMAGEM } from "@/lib/ai/pontos/registro";
@@ -30,6 +30,7 @@ import { env } from "@/lib/env";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { deriveMediaText, type DeriveDeps } from "@/lib/messaging/media/derive";
 import { MARCADOR_NAO_LIDA, TIPOS_DERIVAVEIS } from "@/lib/messaging/media/derivable";
+import { deriveScannedPdfText } from "@/lib/messaging/media/pdf-vision";
 import { deriveVideoText } from "@/lib/messaging/media/video-derive";
 import {
   decidirTranscricao,
@@ -464,6 +465,20 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
     return { consumer_key, status: "ok" };
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
+    // Issue #4889 / PR #4895 + fallback de visão: PDF sem camada de texto cuja
+    // leitura por visão falhou ou veio vazia NÃO conta como falha crítica nem
+    // mata o evento no drain (evita 5 tentativas e alerta event_dead).
+    if (err instanceof PdfExtractError && err.motivo === "sem_texto") {
+      logger.warn("[media-derive] PDF sem texto selecionável e fallback de visão sem resultado (não crítico)", {
+        message_id: msg.id,
+        organization_id: msg.organization_id,
+        detail: detail.slice(0, 200),
+      });
+      await markFailed(
+        `PDF sem texto selecionável (possivelmente escaneado) e leitura por visão indisponível: ${detail.slice(0, 200)}`,
+      );
+      return { consumer_key, status: "ok", detail: "pdf_sem_texto_nao_critico" };
+    }
     if (row.attempts >= DRAIN_MAX_ATTEMPTS - 1) {
       logger.error("[media-derive] failed permanently", { message_id: msg.id, detail });
       await markFailed(
@@ -637,7 +652,7 @@ function buildDeriveDeps(
       return true;
     }
   };
-  const describeImage: DeriveDeps["describeImage"] = async (buffer, mime) => {
+  const describeImage: DeriveDeps["describeImage"] = async (buffer, mime, promptOverride) => {
     // ⚠️ A resposta é resolvida AQUI, não na montagem das deps, porque num
     // roteador ela depende do catálogo e a consulta é assíncrona. Antes disto
     // a pergunta ia direto ao registro, que num roteador responde pelo prefixo
@@ -761,7 +776,7 @@ function buildDeriveDeps(
           {
             role: "user",
             content: [
-              { type: "text", text: "Descreva objetivamente esta imagem em 1-2 frases, em português, para um atendente de vendas entender o que o cliente enviou." },
+              { type: "text", text: promptOverride ?? "Descreva objetivamente esta imagem em 1-2 frases, em português, para um atendente de vendas entender o que o cliente enviou." },
               // AI SDK v7: file part com mediaType (o antigo image part é deprecated).
               { type: "file", data: buffer, mediaType: mime.split(";")[0]! },
             ],
@@ -892,6 +907,30 @@ function buildDeriveDeps(
     transcriber,
     describeImage,
     extractPdf: extractPdfText,
+    // Fallback para PDF escaneado: rasteriza páginas e usa a mesma visão da org.
+    extractScannedPdf: async (buffer) => {
+      try {
+        const extracted = await deriveScannedPdfText(buffer, {
+          describeImage: (pageBuf, pageMime, prompt) => describeImage(pageBuf, pageMime, prompt),
+          isUnreadableMarker: (t) => t === MARCADOR_NAO_LIDA,
+        });
+        if (!extracted.trim()) {
+          throw new PdfExtractError(
+            "pdfjs-dist extracted no text (possibly image-only PDF) and vision fallback produced no text",
+            undefined,
+            "sem_texto",
+          );
+        }
+        return extracted;
+      } catch (err) {
+        if (err instanceof PdfExtractError && err.motivo === "sem_texto") throw err;
+        throw new PdfExtractError(
+          `pdfjs-dist extracted no text (possibly image-only PDF); vision fallback failed: ${err instanceof Error ? err.message : String(err)}`,
+          err,
+          "sem_texto",
+        );
+      }
+    },
     // Onda 3.1: vídeo → ffmpeg (áudio+frames) reusando transcrição e visão da org.
     deriveVideo: (buffer) => deriveVideoText(buffer, { transcriber, describeImage }),
   };

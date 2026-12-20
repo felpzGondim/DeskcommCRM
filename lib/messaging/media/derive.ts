@@ -3,6 +3,7 @@
  * (transcrição, visão, extração de pdf) são injetadas — o worker as monta com as
  * credenciais BYOK da org. O resultado é texto que qualquer modelo de chat lê.
  */
+import { PdfExtractError } from "@/lib/ai/rag/extractors/pdf";
 import type { TranscriptionProvider } from "@/lib/messaging/media/transcription";
 
 /** Teto da derivação universal (WhatsApp / inbox). O painel não alarga isto. */
@@ -14,8 +15,10 @@ export function textoDerivadoTruncado(texto: string | null | undefined): boolean
 
 export interface DeriveDeps {
   transcriber: TranscriptionProvider;
-  describeImage(buffer: Buffer, mime: string): Promise<string>;
+  describeImage(buffer: Buffer, mime: string, prompt?: string): Promise<string>;
   extractPdf(buffer: Buffer): Promise<string>;
+  /** Fallback por visão para PDF escaneado (sem texto selecionável). */
+  extractScannedPdf?: (buffer: Buffer) => Promise<string>;
   /** Onda 3.1: derivação de vídeo (ffmpeg → áudio+frames). Ausente = vídeo não derivado. */
   deriveVideo?: (buffer: Buffer, mime: string) => Promise<string>;
 }
@@ -31,7 +34,19 @@ export async function deriveMediaText(
   if (kind === "audio") {
     text = await deps.transcriber.transcribe(buffer, mime);
   } else if (kind === "document" && base === "application/pdf") {
-    text = await deps.extractPdf(buffer);
+    try {
+      text = await deps.extractPdf(buffer);
+    } catch (err) {
+      if (
+        err instanceof PdfExtractError &&
+        err.motivo === "sem_texto" &&
+        deps.extractScannedPdf
+      ) {
+        text = await deps.extractScannedPdf(buffer);
+      } else {
+        throw err;
+      }
+    }
   } else if (kind === "image") {
     text = await deps.describeImage(buffer, mime);
   } else if (kind === "video" && deps.deriveVideo) {
