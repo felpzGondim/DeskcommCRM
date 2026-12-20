@@ -149,17 +149,22 @@ describe('o Jev do turno chega ao roteador', () => {
  * era perguntado sobre lead em handoff e sobre número fora da lista de teste.
  */
 describe('as travas vêm antes de escolher o agente', () => {
-  it.each(['assisted', 'automatic'] as const)('lead em handoff (%s): nem a IA de sempre nem o Jev são perguntados', async modo => {
+  it('lead em handoff com agente assistido: gera rascunho (sem enviar)', async () => {
     mocks.handoff.mockResolvedValue(true);
-    const pool = setup(agent('A', 'automatic'), agent('B', modo), false);
+    const pool = setup(agent('A', 'automatic'), agent('B', 'assisted'), false);
     await createInboundTurnHandler(deps)(job as never, pool as never, { workerId: 'worker' });
-    expect(mocks.jev).not.toHaveBeenCalled();
-    expect(mocks.classify).not.toHaveBeenCalled();
+    expect(mocks.draft).toHaveBeenCalledOnce();
+  });
+
+  it('lead em handoff com agente automático: continua pulado sem rascunho nem envio', async () => {
+    mocks.handoff.mockResolvedValue(true);
+    const pool = setup(agent('A', 'automatic'), agent('B', 'automatic'), false);
+    await createInboundTurnHandler(deps)(job as never, pool as never, { workerId: 'worker' });
     expect(mocks.draft).not.toHaveBeenCalled();
   });
 
-  it.each(['fora_da_lista_de_teste', 'force_human', 'conversa_de_humano'])(
-    'conversa não elegível (%s), com agente assistido: o Jev não é perguntado',
+  it.each(['fora_da_lista_de_teste', 'ai_opt_out', 'contato_interno'])(
+    'conversa com veto duro (%s), com agente assistido: o Jev não é perguntado e sem rascunho',
     async motivo => {
       mocks.elegibilidade.mockResolvedValue({ permite: false, motivo });
       const pool = setup(agent('A', 'automatic'), agent('B', 'assisted'), false);

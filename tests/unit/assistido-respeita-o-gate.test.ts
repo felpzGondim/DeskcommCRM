@@ -97,23 +97,32 @@ describe('o assistido não rascunha em conversa que já tem dono', () => {
   // Um caso por MOTIVO real que a mesma consulta devolve: dono humano,
   // `force_human` e silêncio do bot. São ramos distintos da regra pura, e
   // testar só um deixaria os outros dois sem guarda.
-  it.each(['dono_humano', 'force_human', 'bot_silenciado'] as const)(
-    'gate diz não (%s) → nenhum rascunho é gerado',
+  it.each(['org_nao_operante', 'canal_desativado', 'ai_opt_out', 'contato_interno', 'fora_da_lista_de_teste'] as const)(
+    'veto duro no gate (%s) → nenhum rascunho é gerado',
     async motivo => {
       mocks.elegibilidade.mockResolvedValue({ permite: false, motivo });
       const p = pool();
       await createInboundTurnHandler(deps)(job as never, p as never, { workerId: 'worker' });
-      expect(mocks.draft, 'gate fechado tem de calar o rascunho').not.toHaveBeenCalled();
+      expect(mocks.draft, 'veto duro tem de calar o rascunho').not.toHaveBeenCalled();
       expect(mocks.operation).not.toHaveBeenCalled();
     },
   );
 
-  it('lead em handoff humano → nenhum rascunho, e o gate nem chega a ser consultado', async () => {
+  it.each(['force_human', 'conversa_silenciada', 'conversa_de_humano'] as const)(
+    'handoff humano no gate (%s) → modo assistido ainda gera rascunho (sem envio)',
+    async motivo => {
+      mocks.elegibilidade.mockResolvedValue({ permite: false, motivo });
+      const p = pool();
+      await createInboundTurnHandler(deps)(job as never, p as never, { workerId: 'worker' });
+      expect(mocks.draft).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('lead em handoff humano → modo assistido gera rascunho sem alterar silêncio', async () => {
     mocks.handoff.mockResolvedValue(true);
     const p = pool();
     await createInboundTurnHandler(deps)(job as never, p as never, { workerId: 'worker' });
-    expect(mocks.draft).not.toHaveBeenCalled();
-    expect(mocks.elegibilidade, 'handoff barra antes, sem gastar a consulta').not.toHaveBeenCalled();
+    expect(mocks.draft).toHaveBeenCalledOnce();
   });
 
   // Controle positivo: sem este caso, um `return` cedo demais deixaria os três

@@ -8,9 +8,20 @@ import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { motivoDaFalhaDaMensagem } from "@/lib/inbox/motivo-da-falha";
 import { randomId } from "@/lib/random-id";
+import { PRAZO_DO_ENVIO_DE_MIDIA_MS } from "@/hooks/inbox/useSendMessage";
 import type { Message } from "@/lib/types/messaging";
 
-type Vars = { id: string; conversationIdDestino: string };
+type Vars = {
+  id: string;
+  conversationIdDestino: string;
+  /**
+   * A mensagem de origem tem mídia? Vídeo grande leva mais que os 30s padrão
+   * do navegador (o servidor espera o WAHA até 180s), e desistir antes mostrava
+   * erro enquanto o vídeo ainda podia sair. Com mídia, espera o mesmo prazo do
+   * envio de mídia do Inbox (210s); texto segue no padrão.
+   */
+  comMidia?: boolean;
+};
 
 /** O corpo de sucesso da rota: `ok(...)` embrulha a mensagem em `{ data }`. */
 interface RespostaDoEncaminhamento {
@@ -87,6 +98,11 @@ export function useEncaminharMensagem() {
 
   /** Zerar a intenção: o diálogo fechou, o próximo encaminhamento é outro. */
   const limparIntencao = useCallback(() => {
+    // Enquanto o encaminhamento está em voo, a intenção NÃO morre: fechar e
+    // reabrir o diálogo e escolher o mesmo destino de novo mandaria um segundo
+    // POST com chave nova, e o vídeo chegaria em dobro. Com mídia a espera pode
+    // passar de 3 minutos, então essa janela é grande.
+    if (intencao.current?.emVoo) return;
     intencao.current = null;
   }, []);
 
@@ -95,7 +111,10 @@ export function useEncaminharMensagem() {
       apiClient.post<RespostaDoEncaminhamento>(
         `/api/v1/messages/${vars.id}/forward`,
         { conversation_id: vars.conversationIdDestino },
-        { idempotencyKey: abrirIntencao(vars).chave },
+        {
+          idempotencyKey: abrirIntencao(vars).chave,
+          ...(vars.comMidia ? { timeoutMs: PRAZO_DO_ENVIO_DE_MIDIA_MS } : {}),
+        },
       ),
     onSuccess: (resposta, vars) => {
       // O fio do DESTINO ganha a mensagem; a conversa de origem não muda. As

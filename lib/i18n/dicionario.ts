@@ -1215,6 +1215,11 @@ export const DICIONARIO: Traducoes = {
   },
   "Preparando sugestão…": { es: "Preparando sugerencia…" },
   "Sugestão para revisar": { es: "Sugerencia para revisar" },
+  "Sugestão pronta, toque para ver": { es: "Sugerencia lista, toque para ver" },
+  "Fechar sugestão": { es: "Cerrar sugerencia" },
+  "Se quiser, escreva o feedback e toque em Rejeitar de novo para confirmar.": {
+    es: "Si quiere, escriba el comentario y toque Rechazar de nuevo para confirmar.",
+  },
   "Resposta aprovada: aguardando envio": { es: "Respuesta aprobada: esperando envío" },
   "Enviando resposta aprovada…": { es: "Enviando respuesta aprobada…" },
   "Resposta aprovada enviada": { es: "Respuesta aprobada enviada" },
@@ -8327,6 +8332,12 @@ export const DICIONARIO: Traducoes = {
 
   // ─── Inbox: mídia (áudio, imagem, figurinha, vídeo, documento) ───
   "Mídia indisponível": { es: "Contenido no disponible" },
+  // #6156 — a mensagem de mídia chegou SEM o arquivo (`media_url` e
+  // `media_storage_path` vazios): o registro existe aqui, o conteúdo pode estar
+  // no celular. Antes disso o lugar do player ficava em branco.
+  "O arquivo não está no CRM. Veja no WhatsApp do celular.": {
+    es: "El archivo no está en el CRM. Míralo en el WhatsApp del celular.",
+  },
   "Mídia apagada pela política de retenção.": { es: "Multimedia eliminada por la política de retención." },
   "Mídia apagada pela política de retenção ({n} dias)": {
     es: "Multimedia eliminada por la política de retención ({n} días)",

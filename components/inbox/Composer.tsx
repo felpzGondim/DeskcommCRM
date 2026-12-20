@@ -41,10 +41,7 @@ import {
   payloadDeUso,
   type TemplateContact,
 } from "@/lib/inbox/template-vars";
-import {
-  type AvisoDeRascunho,
-  type MotivoDeRecusa,
-} from "@/lib/inbox/rascunho-sugerido";
+import { type AvisoDeRascunho, type MotivoDeRecusa } from "@/lib/inbox/rascunho-sugerido";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
@@ -207,6 +204,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   const [contactPickerOpen, setContactPickerOpen] = useState(false);
   const [menuDismissed, setMenuDismissed] = useState(false);
   const [mode, setMode] = useState<"reply" | "note">(initialMode);
+  // Celular: as respostas rápidas começam escondidas atrás do botão "/".
+  const [recursosAbertosNoCelular, setRecursosAbertosNoCelular] = useState(false);
   /**
    * Menção de atendente (#2372) — e o motivo de ser quatro estados.
    *
@@ -418,15 +417,17 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             // `embutirMencoes` pareia ocorrência e escolha por ordem.
             const restaurado = restaurar(taRef.current?.value ?? "");
             setMencoes((atual) =>
-              podarMencoes(restaurado, [...mencoesEnviadas, ...atual.filter((m) => !mencoesEnviadas.includes(m))]),
+              podarMencoes(restaurado, [
+                ...mencoesEnviadas,
+                ...atual.filter((m) => !mencoesEnviadas.includes(m)),
+              ]),
             );
           },
           // Só depois de gravar, e só as escolhas DESTA nota — a lista pode já
           // ter a menção da PRÓXIMA, escolhida enquanto esta ainda estava no ar
           // (`mencoesEnviadas`): zerar tudo apagava a escolha dela, e a nota
           // seguinte sairia como texto puro (com homônimos, avisando os dois).
-          onSuccess: () =>
-            setMencoes((atual) => atual.filter((m) => !mencoesEnviadas.includes(m))),
+          onSuccess: () => setMencoes((atual) => atual.filter((m) => !mencoesEnviadas.includes(m))),
         },
       );
       return;
@@ -555,7 +556,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     // precisa editar antes de mandar.
     if (motivoDoCuringaLiteral(template.body, contato)) {
       toast.warning(
-        t("Contato sem nome no CRM: {{nome}}/{{primeiro_nome}} ficaram literais no texto. Edite antes de enviar."),
+        t(
+          "Contato sem nome no CRM: {{nome}}/{{primeiro_nome}} ficaram literais no texto. Edite antes de enviar.",
+        ),
       );
     }
 
@@ -824,7 +827,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             className="mb-1.5 flex items-start gap-2 rounded-md border-l-2 border-warning bg-warning-bg px-2 py-1.5 text-xs text-warning-fg"
           >
             <p className="min-w-0 flex-1">
-              {t("Contato sem nome no CRM: {{nome}}/{{primeiro_nome}} ficaram literais no texto. Edite antes de enviar.")}
+              {t(
+                "Contato sem nome no CRM: {{nome}}/{{primeiro_nome}} ficaram literais no texto. Edite antes de enviar.",
+              )}
             </p>
           </div>
         )}
@@ -921,12 +926,23 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             NÃO envia: entrega o recurso ao MESMO `applyTemplate` que o `/` usa.
             Texto cai no campo editável; mídia (imagem OU áudio) entra na fila de
             anexos, com prévia e legenda — não há barra de anexo própria. */}
+        {/* NO CELULAR, as respostas rápidas ficam atrás de UM botão na linha do
+            campo (ver abaixo) e só aparecem quando ele é tocado. No computador
+            a barra continua sempre à vista: o `max-md:` não vale a partir do `md`. */}
         {mode === "reply" && (
-          <BarraDeRecursos
-            recursos={templates.data ?? []}
-            disabled={respostaBarrada}
-            onEscolher={escolherRecurso}
-          />
+          <div
+            id="recursos-do-composer"
+            className={cn(!recursosAbertosNoCelular && "max-md:hidden")}
+          >
+            <BarraDeRecursos
+              recursos={templates.data ?? []}
+              disabled={respostaBarrada}
+              onEscolher={(recurso) => {
+                setRecursosAbertosNoCelular(false);
+                escolherRecurso(recurso);
+              }}
+            />
+          </div>
         )}
         <div className="flex items-end gap-2">
           {/* O "+" existe nos DOIS modos desde a F3 da #1863: em "Nota interna"
@@ -941,6 +957,23 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             onPick={escolherArquivo}
             onPickContact={mode === "reply" ? () => setContactPickerOpen(true) : undefined}
           />
+          {mode === "reply" && (templates.data?.length ?? 0) > 0 && (
+            <button
+              type="button"
+              data-testid="botao-respostas-rapidas-celular"
+              aria-label={t("Respostas rápidas")}
+              aria-expanded={recursosAbertosNoCelular}
+              aria-controls="recursos-do-composer"
+              disabled={respostaBarrada}
+              onClick={() => setRecursosAbertosNoCelular((v) => !v)}
+              className={cn(
+                "inline-flex size-11 shrink-0 items-center justify-center rounded-md text-lg font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 md:hidden",
+                recursosAbertosNoCelular && "bg-muted text-foreground",
+              )}
+            >
+              <span aria-hidden>/</span>
+            </button>
+          )}
           <EmojiButton
             disabled={isDisabled}
             onPick={(emoji) => {

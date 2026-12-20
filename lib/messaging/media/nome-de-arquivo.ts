@@ -19,3 +19,31 @@ export function nomeDeArquivoLimpo(bruto: unknown): string | null {
     .trim();
   return nome ? nome : null;
 }
+
+/** A chave de `messages.metadata` onde a ingestão guarda o nome (#2613). */
+export const CHAVE_DO_NOME_NA_METADATA = "media_filename" as const;
+
+/**
+ * O nome original que a ingestão guardou em `metadata.media_filename`, lido por
+ * VALOR — a mesma guarda de `nomeDeArquivoLimpo`, porque o JSONB é entrada de
+ * fora. `null` quando não há nome. (Trazido do upstream junto com o #4457,
+ * b93b371d5, que depende dele.)
+ */
+export function nomeOriginalDaMensagem(metadata: unknown): string | null {
+  if (!metadata || typeof metadata !== "object") return null;
+  return nomeDeArquivoLimpo(
+    (metadata as Record<string, unknown>)[CHAVE_DO_NOME_NA_METADATA],
+  );
+}
+
+/**
+ * O nome que um anexo ENVIADO leva para o WhatsApp (#4457, porte do upstream
+ * junto com b93b371d5). O nome original vence; o basename do objeto fica só
+ * como último recurso de quem envia sem nome.
+ */
+export function nomeDoAnexoParaEnviar(
+  original: unknown,
+  storagePath: string,
+): string | undefined {
+  return nomeDeArquivoLimpo(original) ?? (storagePath.split("/").pop() || undefined);
+}
