@@ -5,6 +5,10 @@ import { env } from "@/lib/env";
 import { fetchDoServidor } from "@/lib/supabase/fetch-do-servidor";
 import { urlDoSupabaseNoServidor } from "@/lib/supabase/url-do-servidor";
 import { isPublicPath } from "@/lib/auth/public-paths";
+import { navegacaoDeFora } from "@/lib/auth/navegacao-de-fora";
+import { respostaDePonte } from "@/lib/auth/ponte-de-volta";
+import { safeNext } from "@/lib/auth/safe-next";
+import { marcaDaSaida } from "@/lib/branding/saida";
 import { CABECALHO_SEM_CSS, PARAMETRO_SEM_CSS } from "@/lib/branding/sem-css-personalizado";
 import {
   verifyImpersonateCookieEdge,
@@ -101,6 +105,25 @@ export async function proxy(request: NextRequest) {
     // API routes must respond with JSON envelope (contract: {error:{code,message}})
     // — never redirect HTML to JSON consumers. UI routes redirect to /login as before.
     if (pathname.startsWith("/api/")) {
+      // #5466 — o PDF do Inbox no CELULAR. O cartão de documento abre a mídia
+      // numa aba nova; no app instalado no Android essa aba é um Custom Tab
+      // "de fora" e, sob SameSite=Strict, o cookie não viaja. Aqui (diferente do
+      // upstream, onde a rota é porta de token) o proxy já responde 401 JSON
+      // antes da rota. Só para o GET de topo da mídia da mensagem, sem sessão,
+      // devolve a ponte: documento nosso, sem mídia, que refaz a MESMA URL
+      // same-origin — aí o cookie viaja e proxy + rota decidem como sempre.
+      // Nada é afrouxado: a volta same-origin sem sessão cai no 401 de sempre.
+      if (
+        /^\/api\/v1\/messages\/[^/]+\/media$/.test(pathname) &&
+        navegacaoDeFora(request)
+      ) {
+        const marca = await marcaDaSaida(null);
+        return respostaDePonte(
+          safeNext(pathname + search, "/app"),
+          marca.nome,
+          "Abrindo…",
+        );
+      }
       return new NextResponse(
         JSON.stringify({
           error: {

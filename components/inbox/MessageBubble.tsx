@@ -316,14 +316,13 @@ export function MessageBubble({
   // desenhado — o registro continua no banco e na lista; o que sai é o desenho
   // vazio. As guardas de baixo preservam o que É conteúdo: `ocultaNoCrm` tem o
   // aviso "Mensagem ocultada", `paradaSemConexao` e `failed` têm o selo do
-  // motivo, e `idDaCitada` é a citação (que pode ser o único conteúdo da linha).
+  // motivo. (Nesta base o balão não desenha citação, então não há guarda de citação.)
   if (
     message.type === "text"
     && !message.body?.trim()
     && !hasMedia
     && !anuncio
     && !localizacao
-    && !idDaCitada
     && !apagada
     && !ocultaNoCrm
     && !paradaSemConexao

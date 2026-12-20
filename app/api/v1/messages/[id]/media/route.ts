@@ -19,6 +19,10 @@ import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { fail } from "@/lib/api/wrappers";
 import { conversaTemContatoPessoal } from "@/lib/auth/exclusao-contato-pessoal";
 import { loadAuthUser } from "@/lib/auth/server";
+import { navegacaoDeFora } from "@/lib/auth/navegacao-de-fora";
+import { respostaDePonte } from "@/lib/auth/ponte-de-volta";
+import { safeNext } from "@/lib/auth/safe-next";
+import { marcaDaSaida } from "@/lib/branding/saida";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
@@ -102,6 +106,16 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     error: authErr,
   } = await supabase.auth.getUser();
   if (authErr || !user) {
+    // #5466 — mesma ponte do proxy, para o caso de a requisição chegar à rota
+    // sem sessão (defesa em profundidade). Sem cookie, a volta recebe o 401.
+    if (navegacaoDeFora(req)) {
+      const marca = await marcaDaSaida(null);
+      return respostaDePonte(
+        safeNext(req.nextUrl.pathname + req.nextUrl.search, "/app"),
+        marca.nome,
+        "Abrindo…",
+      );
+    }
     return fail("unauthenticated", "Auth required.", 401, { requestId });
   }
   const authUser = await loadAuthUser();
